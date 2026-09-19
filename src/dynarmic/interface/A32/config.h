@@ -100,7 +100,6 @@ struct UserCallbacks : public TranslateCallbacks {
     // IR that a backend would otherwise emit. The default lets existing
     // portable-IR consumers share their completed-translation handler.
     virtual void PortableIRGenerated(
-            // iLEMU portable-IR patch state: PortableIRGenerated-v1.
             std::uint64_t location_descriptor,
             std::uint64_t translation_nanoseconds,
             const Dynarmic::IR::Block& block) noexcept {
@@ -229,6 +228,8 @@ struct UserConfig {
 
     size_t processor_id = 0;
     ExclusiveMonitor* global_monitor = nullptr;
+
+    bool dispatch_counters = false;
 
     /// Select the architecture version to use.
     /// There are minor behavioural differences between versions.

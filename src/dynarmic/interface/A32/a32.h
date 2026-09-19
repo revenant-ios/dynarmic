@@ -35,6 +35,7 @@ struct DispatchCounters {
     std::uint64_t fast_link_misses{};
     std::uint64_t stable_table_probes{};
     std::uint64_t stable_table_collisions{};
+    std::uint64_t fast_dispatch_hint_exits{};
 };
 
 class NativeCodeSlab final {
@@ -176,7 +177,6 @@ public:
      * execution is stopped.
      */
     void GeneratePortableIR(std::uint64_t location_descriptor);
-    // iLEMU portable-IR patch state: GeneratePortableIR-v1.
 
     /**
      * Emits a previously optimized IR block without translating guest code.
