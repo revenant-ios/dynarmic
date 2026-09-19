@@ -45,8 +45,13 @@ template<typename ProgramCounterType>
 tsl::robin_set<IR::LocationDescriptor> BlockRangeInformation<ProgramCounterType>::InvalidateRanges(const boost::icl::interval_set<ProgramCounterType>& ranges) {
     tsl::robin_set<IR::LocationDescriptor> erase_locations;
     for (auto invalidate_interval : ranges) {
-        auto pair = block_ranges.equal_range(invalidate_interval);
-        for (auto it = pair.first; it != pair.second; ++it) {
+        const auto first = boost::icl::first(invalidate_interval);
+        const auto last = boost::icl::last(invalidate_interval);
+        for (auto it = block_ranges.lower_bound(Interval::closed(first, first));
+             it != block_ranges.end(); ++it) {
+            if (boost::icl::first(it->first) > last) {
+                break;
+            }
             for (const auto& descriptor : it->second) {
                 erase_locations.insert(descriptor);
             }
