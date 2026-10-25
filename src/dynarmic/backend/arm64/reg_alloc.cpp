@@ -441,6 +441,11 @@ int RegAlloc::AllocateRegister(const std::array<HostLocInfo, 32>& regs, const st
     return candidates[dis(rand_gen)];
 }
 
+std::mt19937& RegAlloc::thread_rand_gen() {
+    thread_local std::mt19937 gen{std::random_device{}()};
+    return gen;
+}
+
 void RegAlloc::SpillGpr(int index) {
     ASSERT(!gprs[index].locked && !gprs[index].realized);
     if (gprs[index].values.empty()) {
