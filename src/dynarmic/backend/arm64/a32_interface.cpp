@@ -838,8 +838,12 @@ struct Jit::Impl final {
                             : native_code_slab;
         image_slab_enabled = image_code_slab != native_code_slab && this->conf.image_code_end > this->conf.image_code_begin;
         if (image_slab_enabled) {
+            auto image_config = this->conf;
+            if (this->conf.image_code_cache_size != 0) {
+                image_config.code_cache_size = this->conf.image_code_cache_size;
+            }
             image_code_slab->initialize(
-                this->conf, jit, &jit_state, &GetCurrentBlockThunk, this, true);
+                image_config, jit, &jit_state, &GetCurrentBlockThunk, this, true);
             image_code_slab->register_executor(&jit_state, &jit_state);
         }
         if (this->conf.lookup_link) {
