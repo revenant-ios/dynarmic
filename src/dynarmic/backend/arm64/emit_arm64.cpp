@@ -272,8 +272,18 @@ void EmitRelocation(oaknut::CodeGenerator& code, EmitContext& ctx, LinkTarget li
     code.NOP();
 }
 
+std::vector<BlockRelocation>& BlockRelocationsFor(EmittedBlockInfo& info, const IR::LocationDescriptor& descriptor) {
+    for (auto& [target, relocations] : info.block_relocations) {
+        if (target == descriptor) {
+            return relocations;
+        }
+    }
+    info.block_relocations.emplace_back(descriptor, std::vector<BlockRelocation>{});
+    return info.block_relocations.back().second;
+}
+
 void EmitBlockLinkRelocation(oaknut::CodeGenerator& code, EmitContext& ctx, const IR::LocationDescriptor& descriptor, BlockRelocationType type) {
-    ctx.ebi.block_relocations[descriptor].emplace_back(BlockRelocation{code.xptr<CodePtr>() - ctx.ebi.entry_point, type});
+    BlockRelocationsFor(ctx.ebi, descriptor).emplace_back(BlockRelocation{code.xptr<CodePtr>() - ctx.ebi.entry_point, type});
     switch (type) {
     case BlockRelocationType::Branch:
         code.NOP();

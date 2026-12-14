@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: 0BSD
  */
 
+#include <algorithm>
 #include <cstdio>
 
 #include <mcl/bit_cast.hpp>
@@ -20,6 +21,25 @@
 
 namespace Dynarmic::Backend::Arm64 {
 
+namespace {
+
+constexpr float block_info_max_load_factor = 0.9f;
+
+EmittedBlockInfo StoredBlockInfo(const EmittedBlockInfo& emitted) {
+    return EmittedBlockInfo{emitted.entry_point, emitted.size, {}, emitted.block_relocations, emitted.fastmem_patch_info};
+}
+
+const std::vector<BlockRelocation>* FindBlockRelocations(const EmittedBlockInfo& info, const IR::LocationDescriptor& descriptor) {
+    for (const auto& [target, relocations] : info.block_relocations) {
+        if (target == descriptor) {
+            return &relocations;
+        }
+    }
+    return nullptr;
+}
+
+}
+
 AddressSpace::AddressSpace(size_t code_cache_size)
         : code_cache_size(code_cache_size)
         , mem(code_cache_size)
@@ -31,6 +51,7 @@ AddressSpace::AddressSpace(size_t code_cache_size)
     exception_handler.SetFastmemCallback([this](u64 host_pc) {
         return FastmemCallback(host_pc);
     });
+    block_infos.max_load_factor(block_info_max_load_factor);
 }
 
 AddressSpace::~AddressSpace() = default;
@@ -91,10 +112,11 @@ void AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescri
 }
 
 void AddressSpace::ClearCache() {
-    block_entries.clear();
+    decltype(block_entries){}.swap(block_entries);
     reverse_block_entries.clear();
-    block_infos.clear();
-    block_references.clear();
+    decltype(block_infos){}.swap(block_infos);
+    block_infos.max_load_factor(block_info_max_load_factor);
+    decltype(block_references){}.swap(block_references);
     pending_block_relinks.clear();
     code.set_offset(prelude_info.end_of_prelude);
 }
@@ -145,8 +167,9 @@ AddressSpace::RetiredCodeStats AddressSpace::RetireCodeRange(CodePtr begin, Code
         if (block_info != block_infos.end()) {
             for (const auto& [target_descriptor, relocations] : block_info->second.block_relocations) {
                 if (auto references = block_references.find(target_descriptor); references != block_references.end()) {
-                    references.value().erase(entry_point);
-                    if (references->second.empty()) {
+                    auto& referrers = references.value();
+                    referrers.erase(std::remove(referrers.begin(), referrers.end(), entry_point), referrers.end());
+                    if (referrers.empty()) {
                         block_references.erase(references);
                     }
                 }
@@ -202,7 +225,7 @@ EmittedBlockInfo AddressSpace::EmitBlock(IR::Block& block) {
 
     ASSERT(block_entries.insert({location, block_info.entry_point}).second);
     ASSERT(reverse_block_entries.insert({block_info.entry_point, location}).second);
-    ASSERT(block_infos.insert({block_info.entry_point, block_info}).second);
+    ASSERT(block_infos.insert({block_info.entry_point, StoredBlockInfo(block_info)}).second);
 
     Link(block_info);
     if (defer_block_relinks) {
@@ -362,8 +385,8 @@ void AddressSpace::Link(EmittedBlockInfo& block_info) {
         }
     }
 
-    for (auto [target_descriptor, list] : block_info.block_relocations) {
-        block_references[target_descriptor].insert(block_info.entry_point);
+    for (const auto& [target_descriptor, list] : block_info.block_relocations) {
+        block_references[target_descriptor].push_back(block_info.entry_point);
         LinkBlockLinks(block_info.entry_point, Get(target_descriptor), list);
     }
 }
@@ -398,12 +421,16 @@ void AddressSpace::LinkBlockLinks(const CodePtr entry_point, const CodePtr targe
 }
 
 void AddressSpace::RelinkForDescriptor(IR::LocationDescriptor target_descriptor, CodePtr target_ptr) {
-    for (auto code_ptr : block_references[target_descriptor]) {
+    const auto references = block_references.find(target_descriptor);
+    if (references == block_references.end()) {
+        return;
+    }
+    for (auto code_ptr : references.value()) {
         if (auto block_iter = block_infos.find(code_ptr); block_iter != block_infos.end()) {
             const EmittedBlockInfo& block_info = block_iter->second;
 
-            if (auto relocation_iter = block_info.block_relocations.find(target_descriptor); relocation_iter != block_info.block_relocations.end()) {
-                LinkBlockLinks(block_info.entry_point, target_ptr, relocation_iter->second);
+            if (const auto* relocations = FindBlockRelocations(block_info, target_descriptor)) {
+                LinkBlockLinks(block_info.entry_point, target_ptr, *relocations);
             }
 
             mem.invalidate(reinterpret_cast<u32*>(block_info.entry_point), block_info.size);
@@ -425,8 +452,12 @@ FakeCall AddressSpace::FastmemCallback(u64 host_pc) {
             goto fail;
         }
 
-        const auto patch_entry = block_info->second.fastmem_patch_info.find(host_ptr - entry_point);
-        if (patch_entry == block_info->second.fastmem_patch_info.end()) {
+        const auto& fastmem_patches = block_info->second.fastmem_patch_info;
+        const auto offset = host_ptr - entry_point;
+        const auto patch_entry = std::find_if(fastmem_patches.begin(), fastmem_patches.end(), [offset](const auto& entry) {
+            return entry.first == offset;
+        });
+        if (patch_entry == fastmem_patches.end()) {
             goto fail;
         }
 

@@ -117,7 +117,7 @@ protected:
     tsl::robin_map<IR::LocationDescriptor, CodePtr> block_entries;
     std::map<CodePtr, IR::LocationDescriptor> reverse_block_entries;
     tsl::robin_map<CodePtr, EmittedBlockInfo> block_infos;
-    tsl::robin_map<IR::LocationDescriptor, tsl::robin_set<CodePtr>> block_references;
+    tsl::robin_map<IR::LocationDescriptor, std::vector<CodePtr>> block_references;
 
     bool defer_block_relinks = false;
     tsl::robin_set<IR::LocationDescriptor> pending_block_relinks;
